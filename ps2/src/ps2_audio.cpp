@@ -1,4 +1,5 @@
 #include "ps2_audio.hpp"
+#include "ps2_config.hpp"
 #include "ps2_iop.hpp"
 #include "ps2_prof.hpp"
 
@@ -64,8 +65,15 @@ void audio_pump_loop() {
     int16_t out_chunk[1040]; // Up to 520 stereo frames output (with gentle PLL rate match)
     int16_t prev_l = 0, prev_r = 0;
     bool prebuffer_ready = false;
+    uint8_t last_vol = 255;
 
     while (!g_audio_stop.load()) {
+        const auto& cfg = config_get();
+        if (cfg.master_volume != last_vol) {
+            last_vol = cfg.master_volume;
+            audsrv_set_volume((int(last_vol) * MAX_VOLUME) / 100);
+        }
+        const bool mono = (cfg.audio_mono != 0);
         size_t got = 0;
         size_t rem_buf = 0;
         uint32_t in_rate = 11025;
@@ -113,8 +121,14 @@ void audio_pump_loop() {
                 const int32_t r0 = (idx == 0) ? int32_t(prev_r) : int32_t(in_chunk[(idx - 1) * 2 + 1]);
                 const int32_t l1 = int32_t(in_chunk[idx * 2]);
                 const int32_t r1 = int32_t(in_chunk[idx * 2 + 1]);
-                out_chunk[out_n++] = static_cast<int16_t>(l0 + (((l1 - l0) * frac) >> 8));
-                out_chunk[out_n++] = static_cast<int16_t>(r0 + (((r1 - r0) * frac) >> 8));
+                int16_t sl = static_cast<int16_t>(l0 + (((l1 - l0) * frac) >> 8));
+                int16_t sr = static_cast<int16_t>(r0 + (((r1 - r0) * frac) >> 8));
+                if (mono) {
+                    const int16_t m = static_cast<int16_t>((int32_t(sl) + int32_t(sr)) >> 1);
+                    sl = sr = m;
+                }
+                out_chunk[out_n++] = sl;
+                out_chunk[out_n++] = sr;
                 pos_fp += step_fp;
             }
             prev_l = in_chunk[got - 2];

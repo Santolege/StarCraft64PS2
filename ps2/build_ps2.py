@@ -17,12 +17,16 @@ SC_UPSTREAM = ROOT / 'upstream/StarCraft64-recomp'
 GEN = ROOT / 'generated/game'
 PS2_SRC = ROOT / 'ps2/src'
 PS2_INC = ROOT / 'ps2/include'
+STAGE4_PRESET = None
+for _a in sys.argv:
+    if _a.startswith('--stage4-preset='):
+        STAGE4_PRESET = int(_a.split('=', 1)[1])
 FUNC_PROF = ('--func-prof' in sys.argv)
 BENCH_STRESS = ('--bench-stress' in sys.argv) or FUNC_PROF
 BENCH_SCENARIO = ('--bench-scenario' in sys.argv)
-BENCH_GAMEPLAY = ('--bench-gameplay' in sys.argv) or BENCH_SCENARIO or BENCH_STRESS
+BENCH_GAMEPLAY = ('--bench-gameplay' in sys.argv) or BENCH_SCENARIO or BENCH_STRESS or (STAGE4_PRESET is not None)
 PROFILE_MODE = ('--profile' in sys.argv) or BENCH_GAMEPLAY
-BUILD = ROOT / ('build/ps2_build_fprof' if FUNC_PROF else ('build/ps2_build_stress' if BENCH_STRESS else ('build/ps2_build_scen' if BENCH_SCENARIO else ('build/ps2_build_bench' if BENCH_GAMEPLAY else ('build/ps2_build_prof' if PROFILE_MODE else 'build/ps2_build')))))
+BUILD = ROOT / (f'build/ps2_build_s4p{STAGE4_PRESET}' if STAGE4_PRESET is not None else ('build/ps2_build_fprof' if FUNC_PROF else ('build/ps2_build_stress' if BENCH_STRESS else ('build/ps2_build_scen' if BENCH_SCENARIO else ('build/ps2_build_bench' if BENCH_GAMEPLAY else ('build/ps2_build_prof' if PROFILE_MODE else 'build/ps2_build'))))))
 GAME_OBJ = ROOT / ('build/game_objs_fprof' if FUNC_PROF else 'build/game_objs_o2')
 DIST = ROOT / 'dist'
 EXTRA_DEFS = []
@@ -36,6 +40,8 @@ if BENCH_STRESS:
     EXTRA_DEFS.append('-DSC64_BENCH_STRESS=1')
 if FUNC_PROF:
     EXTRA_DEFS.append('-DSC64_STRESS_FUNC_PROF=1')
+if STAGE4_PRESET is not None:
+    EXTRA_DEFS.append(f'-DSC64_BENCH_STAGE4_PRESET={STAGE4_PRESET}')
 
 GCC = str(PS2DEV / 'ee/bin/mips64r5900el-ps2-elf-gcc.exe')
 GXX = str(PS2DEV / 'ee/bin/mips64r5900el-ps2-elf-g++.exe')

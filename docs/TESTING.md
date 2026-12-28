@@ -1,4 +1,24 @@
-# Stage 3 test record
+# Stage 4 test record
+
+PCSX2, NTSC 480i, 4:3. DL/s counts game display lists per second. It cannot tell you how many unique frames reached the screen. The emulator can report 60 VPS while the game updates less often.
+
+| Preset | Buffer | Menu DL/s | Wasteland DL/s | Short presses received | Audio underruns / overruns |
+|---|---|---:|---:|---:|---:|
+| Original | 640×448 | 24.34 | 28.75 | 100/100 | 0 / 0 |
+| Enhanced | 640×448 | 24.11 | 28.04 | 100/100 | 0 / 0 |
+| Performance | 512×448 | 24.24 | 28.83 | 100/100 | 0 / 0 |
+
+Performance saves 448 KiB of VRAM. Its small lead in Wasteland does not establish a general speedup. The intro timing check recorded a playback ratio of 1.0001 and final drift of 9.11 ms.
+
+## Check options after upgrading
+
+1. Start with NTSC 480i and 4:3. Hold Select and click R3. Change one graphics setting and save it under Memory Card.
+2. Restart without a save state. Reopen the menu and compare the stored value.
+3. Test a display change only on compatible equipment. Let the 10-second confirmation expire and verify restoration of the previous picture.
+4. Report the preset and scene alongside any performance issue. The measurements above do not cover 480p, PAL 576i, widescreen or real hardware.
+
+## Historical results from Stage 3
+
 
 These figures are from the project's PCSX2 logs. They measure display-list throughput and do not establish the number of distinct images visible per second. They are not physical console measurements.
 
@@ -11,7 +31,7 @@ These figures are from the project's PCSX2 logs. They measure display-list throu
 | Save and reboot | 128 KiB FlashRAM reloaded on slot 1 with matching CRC32 609BEC9F |
 | Intro | Post-optimization FMV regression passed |
 
-## Combat stress
+### Combat stress (Stage 3 only)
 
 These are synthetic workloads. The count is the test setting, not the total number of entities on the map.
 

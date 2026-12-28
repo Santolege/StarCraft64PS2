@@ -1,4 +1,5 @@
 #include "ps2_iop.hpp"
+#include "ps2_config.hpp"
 #include "ps2_rom.hpp"
 #include "ps2_flash.hpp"
 #include "ps2_audio.hpp"
@@ -7,6 +8,7 @@
 #include "ps2_menu.hpp"
 #include "ps2_prof.hpp"
 #include "ps2_gfx.hpp"
+#include "ps2_gs_backend.hpp"
 
 #include "guest_poll.hpp"
 #include <librecomp/game.hpp>
@@ -174,6 +176,13 @@ int main(int argc, char** argv) {
     std::string save_path;
     sc64::ps2::flash_init(iop.mc_loaded, save_path);
     sc64::ps2::input_load_settings();
+    sc64::ps2::config_load();
+    sc64::ps2::input_poll();
+    sc64::ps2::config_check_boot_safe_mode(sc64::ps2::input_get_local(0).raw_ps2_buttons);
+    {
+        const auto& cfg = sc64::ps2::config_get();
+        sc64::ps2::gs_backend_apply_video_mode(cfg.video_mode, cfg.offset_x, cfg.offset_y);
+    }
 
     // Initialize PS2 Network Adapter (SMAP/DEV9 + ps2ip lwIP)
     sc64::ps2::net_init(iop.net_loaded);

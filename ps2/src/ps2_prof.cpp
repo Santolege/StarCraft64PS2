@@ -2,6 +2,9 @@
 
 #ifdef SC64_PROFILE
 
+#include "ps2_config.hpp"
+#include "ps2_gs_backend.hpp"
+#include "ps2_menu.hpp"
 #include "gfx_core_ps2/gfx.hpp"
 #include <algorithm>
 #include <atomic>
@@ -285,6 +288,18 @@ void dump_gameplay_now() {
         }
     }
     std::printf("\n---SC64_GAMEPLAY_PROF_BEGIN---\n");
+    {
+        const auto vs = gs_backend_get_vram_stats();
+        const auto& cfg = config_get();
+        std::printf("#stage4,preset=%s,mode=%s,aspect=%s,filter=%s,fog=%s,fb_kb=%u,arena_used_kb=%u,arena_total_kb=%u,"
+                    "tex_hits=%llu,tex_misses=%llu,clut_hits=%llu,clut_misses=%llu,arena_wraps=%llu,state_saved=%llu\n",
+                    config_preset_name(cfg.preset), config_videomode_name(vs.mode),
+                    config_aspect_name(cfg.aspect_mode), config_filter_name(cfg.filter_mode),
+                    config_fog_name(cfg.fog_filter), vs.fb_front_kb * 2u, vs.arena_used_kb, vs.arena_total_kb,
+                    (unsigned long long)vs.tex_hits, (unsigned long long)vs.tex_misses,
+                    (unsigned long long)vs.clut_hits, (unsigned long long)vs.clut_misses,
+                    (unsigned long long)vs.arena_wraps, (unsigned long long)vs.state_changes_saved);
+    }
     std::printf("#mem,arena_kb=%u,uordblks_kb=%u,fordblks_kb=%u,max_contig_kb=%u\n",
                 unsigned(mi.arena / 1024), unsigned(mi.uordblks / 1024),
                 unsigned(mi.fordblks / 1024), unsigned(max_contig_kb));
@@ -460,6 +475,28 @@ void on_vi_tick(uint64_t vi_field, uint32_t frontend_state, uint16_t guest_mode)
             if (guest_mode == 4 && frontend_state == 0) enter_phase(BenchPhase::MENU_IDLE, t);
             break;
         case BenchPhase::MENU_IDLE:
+#ifdef SC64_BENCH_STAGE4_PRESET
+            {
+                static bool s_preset_applied = false;
+                if (!s_preset_applied) {
+                    s_preset_applied = true;
+                    const auto p = GraphicsPreset(SC64_BENCH_STAGE4_PRESET);
+                    config_apply_preset(p);
+                    if (p == GraphicsPreset::Enhanced) {
+                        Ps2Config c = config_get();
+                        c.perf_osd = 1;
+                        config_set(c);
+                    }
+                    config_save();
+                    const auto& nc = config_get();
+                    gs_backend_apply_video_mode(nc.video_mode, nc.offset_x, nc.offset_y);
+                    std::printf("[STAGE4] Applied preset=%s mode=%s filter=%s fog=%s\n",
+                                config_preset_name(nc.preset), config_videomode_name(nc.video_mode),
+                                config_filter_name(nc.filter_mode), config_fog_name(nc.fog_filter));
+                    std::fflush(stdout);
+                }
+            }
+#endif
 #if defined(SC64_BENCH_SCENARIO) || defined(SC64_BENCH_STRESS)
             if (t - g_phase_start_us >= 1'500'000ULL) enter_phase(BenchPhase::NAV_TO_SP, t);
 #else

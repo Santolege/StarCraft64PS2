@@ -1,4 +1,5 @@
 #include "ps2_gfx.hpp"
+#include "ps2_config.hpp"
 #include "ps2_gs_backend.hpp"
 #include "ps2_menu.hpp"
 #include "ps2_audio.hpp"
@@ -51,7 +52,7 @@ inline bool hw_combine_uses_tex(uint64_t combine) {
 }
 
 bool can_render_hw_gs(const sc64::gfx::DrawList& list) {
-    if (list.rectangles.empty() || menu_is_open() || !gs_hw_get_tex_scratch()) return false;
+    if (list.rectangles.empty() || !config_get().hw_renderer || !gs_hw_get_tex_scratch()) return false;
     for (const auto& r : list.rectangles) {
         const unsigned cyc = (r.state.other_hi >> 20) & 3;
         if (cyc == 1) return false;
@@ -83,20 +84,37 @@ void render_hw_gs(const sc64::gfx::DrawList& list, const uint8_t* rdram) {
 #endif
 
     // Determine N64 logical framebuffer dimensions from first rectangle's target
+    const auto& cfg = config_get();
     const int n64_w = int(list.rectangles[0].target.width);
     const int n64_h = (n64_w >= 480) ? 480 : 240;
-    const float sx = static_cast<float>(gs_w) / static_cast<float>(n64_w);
-    const float sy = static_cast<float>(gs_h) / static_cast<float>(n64_h);
+
+    // Viewport transform honoring Aspect Ratio (4:3 vs 16:9 Safe Aspect-Preserved) & Overscan
+    const float ov = static_cast<float>(cfg.overscan_pct) / 100.0f;
+    float vw = static_cast<float>(gs_w) * ov;
+    float vh = static_cast<float>(gs_h) * ov;
+    if (cfg.aspect_mode == AspectMode::Widescreen16x9Safe) {
+        // Exact 4:3 active area inside 16:9 frame (no stretching of units or fonts!)
+        vw *= 0.75f;
+    }
+    const float vx0 = (static_cast<float>(gs_w) - vw) * 0.5f;
+    const float vy0 = (static_cast<float>(gs_h) - vh) * 0.5f;
+    const float sx = vw / static_cast<float>(n64_w);
+    const float sy = vh / static_cast<float>(n64_h);
+    const uint32_t br_scale = static_cast<uint32_t>(cfg.brightness_pct); // 80..120%
+    auto apply_br = [br_scale](uint8_t c) -> uint8_t {
+        const uint32_t v = (uint32_t(c) * br_scale + 50u) / 100u;
+        return static_cast<uint8_t>(v > 0xFFu ? 0xFFu : v);
+    };
 
     uint32_t clut_csm1[256];
 
     for (const auto& r : list.rectangles) {
         const auto b = sc64::gfx::raster_bounds(r);
         if (b.empty()) continue;
-        const float dx0 = static_cast<float>(b.x0) * sx;
-        const float dy0 = static_cast<float>(b.y0) * sy;
-        const float dx1 = static_cast<float>(b.x1) * sx;
-        const float dy1 = static_cast<float>(b.y1) * sy;
+        const float dx0 = vx0 + static_cast<float>(b.x0) * sx;
+        const float dy0 = vy0 + static_cast<float>(b.y0) * sy;
+        const float dx1 = vx0 + static_cast<float>(b.x1) * sx;
+        const float dy1 = vy0 + static_cast<float>(b.y1) * sy;
 
         const unsigned cyc = (r.state.other_hi >> 20) & 3;
         if (cyc == 3) {
@@ -119,17 +137,29 @@ void render_hw_gs(const sc64::gfx::DrawList& list, const uint8_t* rdram) {
         }
 
         const auto& tx = list.textures[r.texture];
-        const bool filter = (cyc == 0) && ((r.state.other_hi & (1u << 13)) != 0) &&
-                            (r.dsdx != 1024 || r.dtdy != 1024 || (r.s & 31) != 0 || (r.t & 31) != 0);
+        const bool is_fog = (!tx.background && tx.tile.format == 4 && tx.tile.size == 1);
+        const bool n64_wants_filter = (cyc == 0) && ((r.state.other_hi & (1u << 13)) != 0) &&
+                                      (r.dsdx != 1024 || r.dtdy != 1024 || (r.s & 31) != 0 || (r.t & 31) != 0);
+        bool filter = n64_wants_filter;
+        if (is_fog) {
+            filter = (cfg.fog_filter != FogFilterMode::Nearest);
+        } else {
+            switch (cfg.filter_mode) {
+                case FilterMode::Nearest:          filter = false; break;
+                case FilterMode::Bilinear:         filter = true; break;
+                case FilterMode::Adaptive:         filter = n64_wants_filter || (b.x1 - b.x0 >= 280); break;
+                case FilterMode::EnhancedPixelArt: filter = false; break;
+            }
+        }
         const bool mod_prim = (cyc == 0) && (r.state.combine == 0xFC119623FF2FFFFFULL);
         const bool i8_prim  = (cyc == 0) && (r.state.combine == 0xFCFFFFFFFFFDF2F9ULL);
 
-        uint8_t mr = 0x80, mg = 0x80, mb = 0x80, ma = 0x80;
+        uint8_t mr = apply_br(0x80), mg = apply_br(0x80), mb = apply_br(0x80), ma = 0x80;
         if (mod_prim) {
             if (r.state.primitive.a == 0) continue; // Invisible layer (e.g. menu hidden buttons)
-            mr = static_cast<uint8_t>((r.state.primitive.r * 128 + 127) / 255);
-            mg = static_cast<uint8_t>((r.state.primitive.g * 128 + 127) / 255);
-            mb = static_cast<uint8_t>((r.state.primitive.b * 128 + 127) / 255);
+            mr = apply_br(static_cast<uint8_t>((r.state.primitive.r * 128 + 127) / 255));
+            mg = apply_br(static_cast<uint8_t>((r.state.primitive.g * 128 + 127) / 255));
+            mb = apply_br(static_cast<uint8_t>((r.state.primitive.b * 128 + 127) / 255));
             ma = static_cast<uint8_t>((r.state.primitive.a * 128 + 127) / 255);
         } else if (i8_prim) {
             mr = static_cast<uint8_t>((r.state.primitive.r * 128 + 127) / 255);
@@ -274,7 +304,9 @@ void render_hw_gs(const sc64::gfx::DrawList& list, const uint8_t* rdram) {
                 const float tv0 = v0 - static_cast<float>(tx.tile.tl) / 4.0f;
                 const float tu1 = u1 - static_cast<float>(tx.tile.sl) / 4.0f;
                 const float tv1 = v1 - static_cast<float>(tx.tile.tl) / 4.0f;
-                gs_hw_draw_t8_scratch(0xFFFFFFFFu, tw, th, pad_w, 0u, gs_hw_i8_clut(), 0x4938434Cu,
+                const bool soft_fog = (cfg.fog_filter == FogFilterMode::SoftSmooth);
+                gs_hw_draw_t8_scratch(0xFFFFFFFFu, tw, th, pad_w, 0u,
+                                      gs_hw_i8_clut(soft_fog), soft_fog ? 0x4938534Du : 0x4938434Cu,
                                       dx0, dy0, dx1, dy1, tu0, tv0, tu1, tv1,
                                       mr, mg, mb, ma, filter, true);
             }

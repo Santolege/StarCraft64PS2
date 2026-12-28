@@ -1,4 +1,4 @@
-# Build the Stage 3 port on Windows
+# Build the Stage 4 port on Windows
 
 For a playable image, the [release installer](../README.md#first-launch) is the short path. These instructions are for developers. Use a fresh clone in a short path without spaces. Allow enough disk space for a host compiler, generated files and object files.
 
@@ -33,4 +33,4 @@ If your CMake generator places the executable under a configuration subdirectory
 
 The compiler writes `dist/STARCRAFT64.ELF`. The ISO builder packages this ELF with your local ROM as `dist/StarCraft64_PS2.iso`. Keep both the ISO and the dump private.
 
-The release patch targets the archived Stage 3 disc image. A clean Windows rebuild with the existing patched host compiler reproduced all 86 generated files byte for byte and linked successfully. The rebuilt disc has a different binary hash. Only the release installer targets the published ISO checksum. Rebuilding the host compiler from a fresh checkout was not independently verified.
+The release patch targets the archived Stage 4 disc image. A clean Windows build with the existing patched N64Recomp executable generated the game code, linked the ELF and produced an ISO. Its SHA-256 differed from the archived image. Only the installer targets the checksum published in the README. The clean build was not play-tested and the host compiler was not rebuilt during this check.

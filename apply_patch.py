@@ -5,8 +5,8 @@ from pathlib import Path
 from zlib import crc32
 
 ROM = "e7d21880c13953b45b8f8db6b2b6cfa02daa29d35b23799a967e96f21001b020"
-PATCH = "eff0aaf9b7772a2feaa7ab386604fe2a234ea105efa4f09620fb0c90b4b88a1f"
-ISO = "2142ec0e388f6975429f19d817c5d64acdfb1ab8af86ccd13fd768fb91a6e66f"
+PATCH = "059a59f8cb6fa1b20afdf3e788aa68c76c595d402e531f8c19016cc77eb275a1"
+ISO = "c1d9c4b0a16e79276015d56377b729f84b40e76de5f59c17a9ac1e298c21acfb"
 
 
 def require(ok, message):
@@ -16,7 +16,7 @@ def require(ok, message):
 
 def apply(rom, patch):
     require(hashlib.sha256(rom).hexdigest() == ROM, "Expected unmodified USA .z64 (big-endian).")
-    require(hashlib.sha256(patch).hexdigest() == PATCH, "Wrong or damaged v0.3.0 patch.")
+    require(hashlib.sha256(patch).hexdigest() == PATCH, "Wrong or damaged v0.4.0 patch.")
     require(patch[:4] == b"BPS1", "Missing BPS header.")
     pos = 4
 
@@ -58,7 +58,7 @@ def main():
     if dst.exists():
         raise FileExistsError(f"Refusing to overwrite {dst}. Move it or choose another output.")
     require(src.stat().st_size == 33554432, "Expected a 32 MiB N64 ROM.")
-    result = apply(src.read_bytes(), (folder / "StarCraft64PS2-v0.3.0.bps").read_bytes())
+    result = apply(src.read_bytes(), (folder / "StarCraft64PS2-v0.4.0.bps").read_bytes())
     with dst.open("xb") as out:
         out.write(result)
     require(hashlib.sha256(dst.read_bytes()).hexdigest() == ISO, "Disk verification failed.")

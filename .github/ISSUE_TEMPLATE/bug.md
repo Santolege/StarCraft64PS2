@@ -1,7 +1,7 @@
 ---
 name: Compatibility report
 about: Report a reproducible problem with the PS2 port
-title: "[v0.3.0] "
+title: "[v0.4.0] "
 ---
 
 **Platform** (PCSX2 version and renderer, or PS2 model and boot method)
