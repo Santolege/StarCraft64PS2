@@ -1,0 +1,112 @@
+diff --git a/src/analysis.cpp b/src/analysis.cpp
+index 9eaaa30..581e39d 100644
+--- a/src/analysis.cpp
++++ b/src/analysis.cpp
+@@ -314,14 +314,40 @@ bool N64Recomp::analyze_function(const N64Recomp::Context& context, const N64Rec
+             end_address = stats.jump_tables[i + 1].vram;
+         }
+ 
+-        // TODO this assumes that the jump table is in the same section as the function itself
+-        cur_jtbl.rom = cur_jtbl.vram + func.rom - func.vram;
+-        cur_jtbl.section_index = func.section_index;
+-
+-        while (vram < end_address) {
+-            // Retrieve the current entry of the jump table
+-            // TODO same as above
+-            uint32_t rom_addr = vram + func.rom - func.vram;
++        // SC64: overlay code refers to switch tables in resident rodata.
++        // Keep current-section precedence for overlapping overlay addresses;
++        // otherwise require one unique containing section, with bounded reads.
++        size_t table_section_index = func.section_index;
++        auto contains_table = [&](size_t index) {
++            const auto& candidate = context.sections[index];
++            return cur_jtbl.vram >= candidate.ram_addr &&
++                uint64_t(cur_jtbl.vram) + 4 <= uint64_t(candidate.ram_addr) + candidate.size;
++        };
++        if (!contains_table(table_section_index)) {
++            table_section_index = context.sections.size();
++            for (size_t index = 0; index < context.sections.size(); ++index) {
++                if (contains_table(index)) {
++                    if (table_section_index != context.sections.size()) {
++                        fmt::print("Ambiguous jump table section at 0x{:08X}\n", cur_jtbl.vram);
++                        return false;
++                    }
++                    table_section_index = index;
++                }
++            }
++        }
++        if (table_section_index == context.sections.size()) {
++            fmt::print("Missing jump table section at 0x{:08X}\n", cur_jtbl.vram);
++            return false;
++        }
++        const auto& table_section = context.sections[table_section_index];
++        cur_jtbl.rom = cur_jtbl.vram - table_section.ram_addr + table_section.rom_addr;
++        cur_jtbl.section_index = table_section_index;
++
++        while (vram < end_address && uint64_t(vram) + 4 <= uint64_t(table_section.ram_addr) + table_section.size) {
++            uint32_t rom_addr = vram - table_section.ram_addr + table_section.rom_addr;
++            if (uint64_t(rom_addr) + 4 > context.rom.size()) {
++                return false;
++            }
+             uint32_t jtbl_word = byteswap(*reinterpret_cast<const uint32_t*>(&context.rom[rom_addr]));
+ 
+             if (cur_jtbl.got_offset.has_value() && got_ram_addr.has_value()) {
+diff --git a/src/main.cpp b/src/main.cpp
+index 669c4a1..e2c1d57 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -493,7 +493,7 @@ int main(int argc, char** argv) {
+ 
+     std::filesystem::create_directories(config.output_func_path);
+ 
+-    std::ofstream func_header_file{ config.output_func_path / "funcs.h" };
++    std::ofstream func_header_file{ config.output_func_path / "funcs.h", std::ios::binary };
+ 
+     fmt::print(func_header_file,
+         "{}\n"
+@@ -615,7 +615,7 @@ int main(int argc, char** argv) {
+     size_t cur_file_function_count = 0;
+     
+     auto open_new_output_file = [&config, &current_output_file, &output_file_count, &cur_file_function_count]() {
+-        current_output_file = std::ofstream{config.output_func_path / fmt::format("funcs_{}.c", output_file_count)};
++        current_output_file = std::ofstream{config.output_func_path / fmt::format("funcs_{}.c", output_file_count), std::ios::binary};
+         // Write the file header
+         fmt::print(current_output_file,
+             "{}\n"
+@@ -893,7 +893,7 @@ int main(int argc, char** argv) {
+     }
+ 
+     if (config.has_entrypoint) {
+-        std::ofstream lookup_file{ config.output_func_path / "lookup.cpp" };
++        std::ofstream lookup_file{ config.output_func_path / "lookup.cpp", std::ios::binary };
+         
+         fmt::print(lookup_file,
+             "{}\n"
+@@ -912,7 +912,7 @@ int main(int argc, char** argv) {
+     }
+ 
+     {
+-        std::ofstream overlay_file(config.output_func_path / "recomp_overlays.inl");
++        std::ofstream overlay_file(config.output_func_path / "recomp_overlays.inl", std::ios::binary);
+         std::string section_load_table = "static SectionTableEntry section_table[] = {\n";
+ 
+         fmt::print(overlay_file, 
+diff --git a/src/symbol_lists.cpp b/src/symbol_lists.cpp
+index 9c8f27d..667f2bb 100644
+--- a/src/symbol_lists.cpp
++++ b/src/symbol_lists.cpp
+@@ -1,6 +1,14 @@
+ #include "recompiler/context.h"
+ 
+ const std::unordered_set<std::string> N64Recomp::reimplemented_funcs {
++    // SC64 Stage 1 verified PI boundary: real host implementations, no stubs.
++    "osEPiWriteIo",
++    "__osEPiRawReadIo",
++    "__osEPiRawWriteIo",
++    "__osPiRawStartDma",
++    "osPiRawStartDma",
++    "__osEPiRawStartDma",
++    "osViGetCurrentLine",
+     // OS initialize functions
+     "__osInitialize_common",
+     "osInitialize",
